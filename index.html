@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:,">
+<title>·</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;color:#e6e8f5;font:15px/1.4 -apple-system,system-ui,sans-serif}
+#lock{display:flex;align-items:center;justify-content:center;height:100%}
+#f{width:min(80vw,300px)}#f input{width:100%;font:inherit;font-size:17px;padding:12px;border-radius:10px;border:1px solid #2a2e4a;background:#0b0d1a;color:#e6e8f5;outline:none}
+#f input.bad{border-color:#a33}#u{position:absolute;left:-9999px;width:1px;height:1px}
+#view{display:none;padding:14px;max-width:560px;margin:0 auto}
+h1{font-size:20px;margin:4px 0}h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#8a90b8;margin:18px 0 6px}
+.c{background:#15182e;border-radius:10px;padding:10px 12px;margin:6px 0}.m{color:#8a90b8;font-size:13px}.r{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.p{border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600;white-space:nowrap;background:#2a2e4a;color:#c8cbe0}.t1{background:#3b2f7a;color:#c9b8ff}.t2{background:#1f5135;color:#7ee2a8}
+.t3{background:#4a1f2a;color:#ff9aa8}.t4{background:#4d3b12;color:#ffd27a}.big{font-size:30px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="lock"><form id="f" autocomplete="on"><input id="u" name="username" autocomplete="username" value="me" tabindex="-1" aria-hidden="true"><input id="pw" type="password" name="password" autocomplete="current-password" enterkeyhint="go" aria-label="·"><button type="submit" hidden></button></form></div>
+<div id="view"></div>
+<script>
+(() => {
+  const view = document.getElementById('view'), lockEl = document.getElementById('lock'), form = document.getElementById('f'), pw = document.getElementById('pw');
+  let key = null, timer = null, hiddenAt = 0, busy = false;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (busy || !pw.value) return;
+    busy = true; pw.classList.remove('bad');
+    try { await unlock(pw.value); pw.value = ''; } catch { pw.classList.add('bad'); pw.select(); if (navigator.vibrate) navigator.vibrate(120); }
+    busy = false;
+  });
+  pw.focus();
+
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const src = location.hash.slice(1);
+  async function fetchNote() {
+    if (!/^[\w-]+\/[0-9a-f]+$/i.test(src)) throw new Error('x');
+    const r = await fetch(`https://gist.githubusercontent.com/${src}/raw/d.json?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+    if (!r.ok) throw new Error('x');
+    return r.json();
+  }
+  async function open(note, k) {
+    const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(note.n) }, k, b64(note.c));
+    return JSON.parse(new TextDecoder().decode(data));
+  }
+  async function unlock(pattern) {
+    const note = await fetchNote();
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pattern), 'PBKDF2', false, ['deriveKey']);
+    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(note.s), iterations: note.i, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const d = await open(note, k);
+    key = k; show(d);
+    clearInterval(timer); timer = setInterval(refresh, 60000);
+  }
+  async function refresh() { try { show(await open(await fetchNote(), key)); } catch { relock(); } }
+  function relock() { key = null; clearInterval(timer); view.textContent = ''; view.style.display = 'none'; lockEl.style.display = 'flex'; pw.focus(); }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (key && Date.now() - hiddenAt > 5 * 60000) relock();
+    else if (key) refresh();
+  });
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function show(d) {
+    lockEl.style.display = 'none'; view.style.display = 'block'; view.textContent = '';
+    const top = el('div', 'r'); top.append(el('h1', null, d.h || ''), el('span', 'm', new Date(d.t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })));
+    view.append(top);
+    if (d.k != null) { const k = el('div', 'c'); k.append(el('div', 'big', d.k), el('div', 'm', d.ks || '')); view.append(k); }
+    for (const sec of d.sec || []) {
+      view.append(el('h2', null, sec.h || ''));
+      for (const it of sec.it || []) {
+        const c = el('div', 'c'); const r = el('div', 'r'); r.append(el('span', null, it.a || ''));
+        if (it.b) r.append(el('span', `p t${Number(it.x) || 0}`, it.b));
+        c.append(r); if (it.c) c.append(el('div', 'm', it.c)); view.append(c);
+      }
+      if (sec.more) view.append(el('div', 'm', sec.more));
+    }
+    const lk = el('div', 'm', '×'); lk.style.cssText = 'margin:20px 0;text-align:center;font-size:22px;cursor:pointer'; lk.onclick = relock; view.append(lk);
+  }
+})();
+</script>
+</body>
+</html>
